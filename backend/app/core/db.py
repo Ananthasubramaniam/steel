@@ -1,9 +1,43 @@
-from collections.abc import Generator
+﻿from collections.abc import Generator
+import os
+import shutil
+from pathlib import Path
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.core.config import settings
+
+
+def _sqlite_file_path(database_url: str) -> str | None:
+    prefix = "sqlite:///"
+    if not database_url.startswith(prefix):
+        return None
+    # sqlite:////absolute/path or sqlite:///relative/path
+    path = database_url[len(prefix):]
+    if database_url.startswith("sqlite:////"):
+        return "/" + path.lstrip("/")
+    return path
+
+
+def _resolve_database_url(database_url: str) -> str:
+    db_path = _sqlite_file_path(database_url)
+    if db_path is None:
+        return database_url
+
+    # Vercel serverless functions run on a read-only filesystem except /tmp.
+    # Copy the bundled SQLite DB to /tmp so runtime reads/writes (and startup
+    # seed checks) work without modifying the deployment bundle.
+    if os.environ.get("VERCEL"):
+        source = Path(db_path)
+        if not source.is_absolute():
+            source = Path.cwd() / source
+        tmp_path = Path("/tmp") / source.name
+        if not tmp_path.exists() and source.exists():
+            shutil.copy2(source, tmp_path)
+        return f"sqlite:///{tmp_path.as_posix()}"
+
+    return database_url
 
 
 def _engine_kwargs(database_url: str) -> dict:
@@ -13,7 +47,8 @@ def _engine_kwargs(database_url: str) -> dict:
     return {}
 
 
-engine = create_engine(settings.database_url, **_engine_kwargs(settings.database_url))
+DATABASE_URL = _resolve_database_url(settings.database_url)
+engine = create_engine(DATABASE_URL, **_engine_kwargs(DATABASE_URL))
 SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False, class_=Session)
 
 

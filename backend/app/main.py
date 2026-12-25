@@ -9,10 +9,15 @@ from app.core.config import settings
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    # Idempotent demo account seed; never alters existing business records.
-    from app.core.db import SessionLocal
+    # Ensure schema exists for fresh/ephemeral environments (e.g. Vercel /tmp SQLite).
+    # Existing tables/data are not dropped or overwritten.
+    from app import models  # noqa: F401
+    from app.core.db import Base, SessionLocal, engine
     from app.services import auth as auth_service
 
+    Base.metadata.create_all(bind=engine)
+
+    # Idempotent demo account seed; never alters existing business records.
     with SessionLocal() as db:
         auth_service.seed_demo_users(db)
     yield
