@@ -14,6 +14,17 @@ class Settings(BaseSettings):
     upload_dir: str = "./uploads"
     public_base_url: str = "http://localhost:3000"
 
+    # Document storage
+    # - local: store files under upload_dir (dev/default)
+    # - s3: store files in S3-compatible object storage (production/persistent)
+    storage_backend: str = "local"
+    s3_bucket: str | None = None
+    s3_region: str | None = None
+    s3_endpoint_url: str | None = None
+    s3_access_key_id: str | None = None
+    s3_secret_access_key: str | None = None
+    s3_prefix: str = ""
+
     # Auth (prototype defaults; override in .env for real deployments)
     secret_key: str = "change-me-in-env-steel-prototype-secret"
     jwt_algorithm: str = "HS256"

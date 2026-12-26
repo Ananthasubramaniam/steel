@@ -1,8 +1,6 @@
-import io
-import os
+﻿import io
 import uuid
 from datetime import datetime
-from pathlib import Path
 
 import qrcode
 from fastapi import HTTPException, UploadFile, status
@@ -11,6 +9,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import settings
 from app.models.inventory import BatchDocument, InventoryBatch
+from app.services.storage import get_storage
 
 
 ALLOWED_CONTENT_TYPES = {
@@ -19,15 +18,11 @@ ALLOWED_CONTENT_TYPES = {
     "image/png": ".png",
 }
 
+MTC_PREFIX = "mtc"
 
-def _uploads_dir() -> Path:
-    p = Path(settings.upload_dir)
-    if not p.is_absolute():
-        # resolve relative to backend working dir
-        p = Path.cwd() / p
-    p.mkdir(parents=True, exist_ok=True)
-    (p / "mtc").mkdir(parents=True, exist_ok=True)
-    return p
+
+def _mtc_key(stored_filename: str) -> str:
+    return f"{MTC_PREFIX}/{stored_filename}"
 
 
 def get_batch_by_traceability_code_or_404(db: Session, code: str) -> InventoryBatch:
@@ -96,8 +91,8 @@ def save_mtc_document(db: Session, batch_id: int, file: UploadFile, notes: str |
 
     ext = ALLOWED_CONTENT_TYPES[content_type]
     safe_name = f"batch_{batch.id}_{uuid.uuid4().hex}{ext}"
-    dest = _uploads_dir() / "mtc" / safe_name
-    dest.write_bytes(data)
+    storage = get_storage()
+    storage.put_bytes(_mtc_key(safe_name), data, content_type)
 
     doc = BatchDocument(
         batch_id=batch.id,
@@ -115,11 +110,10 @@ def save_mtc_document(db: Session, batch_id: int, file: UploadFile, notes: str |
     return doc
 
 
-def get_document_or_404(db: Session, batch_id: int, document_id: int) -> tuple[BatchDocument, Path]:
+def get_document_or_404(db: Session, batch_id: int, document_id: int) -> tuple[BatchDocument, bytes]:
     doc = db.scalar(select(BatchDocument).where(BatchDocument.id == document_id, BatchDocument.batch_id == batch_id))
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found for this batch.")
-    path = _uploads_dir() / "mtc" / doc.stored_filename
-    if not path.exists():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Stored document file is missing.")
-    return doc, path
+    storage = get_storage()
+    data = storage.get_bytes(_mtc_key(doc.stored_filename))
+    return doc, data

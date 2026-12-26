@@ -1,7 +1,7 @@
 ﻿from __future__ import annotations
 
 from datetime import datetime
-from pathlib import Path
+import io
 import uuid
 
 from fastapi import HTTPException, status
@@ -13,22 +13,19 @@ from app.models.certificate import Certificate
 from app.models.quotation import Order, OrderItem, Quotation
 from app.models.user import CustomerProfile
 from app.services import traceability as trace_service
+from app.services.storage import get_storage
 
 
-def _uploads_dir() -> Path:
-    p = Path(settings.upload_dir)
-    if not p.is_absolute():
-        p = Path.cwd() / p
-    p.mkdir(parents=True, exist_ok=True)
-    (p / "certificates").mkdir(parents=True, exist_ok=True)
-    return p
+CERT_PREFIX = "certificates"
 
 
-def certificate_pdf_path(cert: Certificate) -> Path:
-    path = _uploads_dir() / "certificates" / cert.pdf_filename
-    if not path.exists():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Certificate PDF file is missing.")
-    return path
+def _cert_key(pdf_filename: str) -> str:
+    return f"{CERT_PREFIX}/{pdf_filename}"
+
+
+def certificate_pdf_bytes(cert: Certificate) -> bytes:
+    storage = get_storage()
+    return storage.get_bytes(_cert_key(cert.pdf_filename))
 
 
 def _next_certificate_number(db: Session) -> str:
@@ -117,20 +114,20 @@ def generate_certificate_for_order(db: Session, order_id: int) -> Certificate:
     db.refresh(cert)
 
     # Generate PDF after row exists (contains cert number / QR target)
-    _render_certificate_pdf(cert)
+    pdf_bytes = _render_certificate_pdf_bytes(cert)
+    get_storage().put_bytes(_cert_key(cert.pdf_filename), pdf_bytes, "application/pdf")
     return cert
 
 
-def _render_certificate_pdf(cert: Certificate) -> None:
+def _render_certificate_pdf_bytes(cert: Certificate) -> bytes:
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.units import mm
     from reportlab.lib import colors
     from reportlab.pdfgen import canvas
     from reportlab.lib.utils import ImageReader
-    import io
 
-    path = _uploads_dir() / "certificates" / cert.pdf_filename
-    c = canvas.Canvas(str(path), pagesize=A4)
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4)
     w, h = A4
 
     # Header
@@ -171,11 +168,11 @@ def _render_certificate_pdf(cert: Certificate) -> None:
     row("Company", cert.buyer_company or "-", y - 32*mm)
     row("Product", cert.product_summary, y - 42*mm)
     row("Grade", cert.grade_summary, y - 52*mm)
-    row("Shape / Finish", " · ".join(filter(None, (cert.shape_summary, cert.finish_summary))) or "-", y - 62*mm)
+    row("Shape / Finish", " / ".join(filter(None, (cert.shape_summary, cert.finish_summary))) or "-", y - 62*mm)
     row("Dimensions", cert.dimensions_summary or "-", y - 72*mm)
     row("Batch Number(s)", cert.batch_numbers, y - 82*mm)
     row("Quantity", f"{cert.total_quantity} {cert.unit}", y - 92*mm)
-    row("Order ID / Date", f"{cert.order_number} · {cert.purchase_date.strftime('%d %b %Y')}", y - 102*mm)
+    row("Order ID / Date", f"{cert.order_number} / {cert.purchase_date.strftime('%d %b %Y')}", y - 102*mm)
 
     # QR
     verify_url = f"{settings.public_base_url.rstrip('/')}/verify/{cert.certificate_number}"
@@ -196,6 +193,7 @@ def _render_certificate_pdf(cert: Certificate) -> None:
 
     c.showPage()
     c.save()
+    return buf.getvalue()
 
 
 def list_certificates(db: Session, *, customer_profile_id: int | None = None) -> list[Certificate]:

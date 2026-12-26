@@ -9,13 +9,15 @@ from app.core.config import settings
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    # Ensure schema exists for fresh/ephemeral environments (e.g. Vercel /tmp SQLite).
-    # Existing tables/data are not dropped or overwritten.
+    # Schema authority:
+    # - Local/dev SQLite: auto-create tables for convenience.
+    # - PostgreSQL (production/staging): Alembic migrations are the schema authority.
     from app import models  # noqa: F401
-    from app.core.db import Base, SessionLocal, engine
+    from app.core.db import Base, DATABASE_URL, SessionLocal, engine
     from app.services import auth as auth_service
 
-    Base.metadata.create_all(bind=engine)
+    if DATABASE_URL.startswith("sqlite"):
+        Base.metadata.create_all(bind=engine)
 
     # Idempotent demo account seed; never alters existing business records.
     with SessionLocal() as db:

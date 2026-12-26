@@ -1,5 +1,5 @@
 ﻿from fastapi import APIRouter, Depends, File, Form, UploadFile
-from fastapi.responses import Response, FileResponse
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
@@ -71,5 +71,9 @@ def upload_batch_document(
 
 @router.get("/inventory/batches/{batch_id}/documents/{document_id}")
 def download_batch_document(batch_id: int, document_id: int, db: Session = Depends(get_db), _admin=Depends(get_current_admin)):
-    doc, path = trace_service.get_document_or_404(db, batch_id, document_id)
-    return FileResponse(path, media_type=doc.content_type, filename=doc.original_filename)
+    doc, data = trace_service.get_document_or_404(db, batch_id, document_id)
+    return Response(
+        content=data,
+        media_type=doc.content_type,
+        headers={"Content-Disposition": f'attachment; filename="{doc.original_filename}"'},
+    )

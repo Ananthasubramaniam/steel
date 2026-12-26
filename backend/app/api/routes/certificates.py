@@ -1,5 +1,5 @@
 ﻿from fastapi import APIRouter, Depends
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
@@ -42,8 +42,12 @@ def download_certificate(certificate_id: int, db: Session = Depends(get_db), cur
         if cert.customer_profile_id != profile.id:
             from fastapi import HTTPException
             raise HTTPException(status_code=404, detail="Certificate not found.")
-    path = certificate_service.certificate_pdf_path(cert)
-    return FileResponse(path, media_type="application/pdf", filename=f"{cert.certificate_number}.pdf")
+    data = certificate_service.certificate_pdf_bytes(cert)
+    return Response(
+        content=data,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{cert.certificate_number}.pdf"'},
+    )
 
 
 @router.get("/public/{certificate_number}")
