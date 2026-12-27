@@ -42,11 +42,14 @@ def download_certificate(certificate_id: int, db: Session = Depends(get_db), cur
         if cert.customer_profile_id != profile.id:
             from fastapi import HTTPException
             raise HTTPException(status_code=404, detail="Certificate not found.")
-    data = certificate_service.certificate_pdf_bytes(cert)
+    data = certificate_service.certificate_pdf_bytes(cert, db)
     return Response(
         content=data,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="{cert.certificate_number}.pdf"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="{cert.certificate_number}.pdf"',
+            "Cache-Control": "no-store",
+        },
     )
 
 

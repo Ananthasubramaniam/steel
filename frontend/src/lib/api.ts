@@ -97,7 +97,7 @@ export async function apiUpload<T>(path: string, formData: FormData): Promise<T>
 
 export async function apiDownload(path: string, filename: string) {
   const response = await fetch(`${API_BASE_URL}${path}`, {
-    headers: authHeaders(),
+    headers: authHeaders({ headers: { Accept: "application/pdf, application/json" } }),
   });
   if (!response.ok) throw new ApiError(await parseError(response), response.status);
   const blob = await response.blob();
